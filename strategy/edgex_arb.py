@@ -44,6 +44,8 @@ class EdgexArb:
 
         self.long_ex_threshold = long_ex_threshold
         self.short_ex_threshold = short_ex_threshold
+        
+        self.current_trade_group_id = ""
 
         # Setup logger
         self._setup_logger()
@@ -156,7 +158,9 @@ class EdgexArb:
                 exchange='lighter',
                 side=order_data['side'],
                 price=str(order_data['avg_filled_price']),
-                quantity=str(order_data['filled_base_amount'])
+                quantity=str(order_data['filled_base_amount']),
+                fee=str(order_data.get('total_fee', order_data.get('fee', '0'))),
+                group_id=self.current_trade_group_id
             )
 
             # Mark execution as complete
@@ -207,11 +211,16 @@ class EdgexArb:
 
                 if filled_size > 0.0001:
                     # Log EdgeX trade to CSV
+                    calc_fee = (Decimal(price) * filled_size) * Decimal("0.00014")
+                    real_fee = order.get('fee', order.get('cumFee'))
+                    fee_val = real_fee if real_fee else calc_fee
                     self.data_logger.log_trade_to_csv(
                         exchange='edgeX',
                         side=side,
                         price=str(price),
-                        quantity=str(filled_size)
+                        quantity=str(filled_size),
+                        fee=str(fee_val),
+                        group_id=self.current_trade_group_id
                     )
 
                 # Trigger Lighter order placement
@@ -509,7 +518,19 @@ class EdgexArb:
         self.position_tracker.lighter_position = await self.position_tracker.get_lighter_position()
 
         # Main trading loop
+        last_balance_log_time = 0
         while not self.stop_flag:
+            current_time = time.time()
+            # Log balances every 30 seconds
+            if current_time - last_balance_log_time > 30:
+                try:
+                    edgex_bal = await self.position_tracker.get_edgex_balance()
+                    lighter_bal = await self.position_tracker.get_lighter_balance()
+                    self.data_logger.log_balance_to_csv(edgex_bal, lighter_bal)
+                    last_balance_log_time = current_time
+                except Exception as e:
+                    self.logger.warning(f"⚠️ Failed to log balances: {e}")
+
             try:
                 ex_best_bid, ex_best_ask = await asyncio.wait_for(
                     self.order_manager.fetch_edgex_bbo_prices(),
@@ -603,6 +624,7 @@ class EdgexArb:
 
         self.order_manager.order_execution_complete = False
         self.order_manager.waiting_for_lighter_fill = False
+        self.current_trade_group_id = str(int(time.time() * 1000))
 
         try:
             side = 'buy'
@@ -675,6 +697,7 @@ class EdgexArb:
 
         self.order_manager.order_execution_complete = False
         self.order_manager.waiting_for_lighter_fill = False
+        self.current_trade_group_id = str(int(time.time() * 1000))
 
         try:
             side = 'sell'

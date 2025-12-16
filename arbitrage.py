@@ -3,6 +3,12 @@ import sys
 import argparse
 from decimal import Decimal
 import dotenv
+import os
+import certifi
+
+# Fix for SSL certificate issues on Mac
+os.environ['SSL_CERT_FILE'] = certifi.where()
+os.environ['REQUESTS_CA_BUNDLE'] = certifi.where()
 
 from strategy.edgex_arb import EdgexArb
 

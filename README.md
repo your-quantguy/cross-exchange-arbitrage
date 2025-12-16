@@ -139,7 +139,64 @@ python arbitrage.py --ticker ETH --size 0.01 --long-threshold 10 --short-thresho
 
 # 交易 BTC，限制最大持仓为 0.1 BTC
 python arbitrage.py --ticker BTC --size 0.002 --long-threshold 1 --short-threshold 20 --max-position 0.1
+python arbitrage.py --ticker BTC --size 0.002 --long-threshold 1 --short-threshold 20 --max-position 0.1
 ```
+
+## 監控與運維 (Monitoring & Operations)
+
+### 1. 監控儀表板 (Dashboard)
+
+本項目包含一個即時 Web Dashboard，用於監控機器人狀態、價差趨勢和資產餘額。
+
+- **啟動方式**：執行 `./run.sh` 時會自動啟動。
+- **訪問地址**：http://localhost:8000
+- **主要功能**：
+    - **Live Balances**：即時顯示 EdgeX 和 Lighter 的資產餘額。
+    - **Current Strategy**：顯示當前生效的 Long/Short 閾值。
+    - **Spread Chart**：
+        - 藍色虛線：實時價差 (SMA平滑處理)。
+        - 紅/綠實線：實際觸發信號的閾值 (Raw Data)。
+    - **Recommendations**：
+        - **Optimal (Max Profit)**：追求最大化總利潤的參數建議。
+        - **Conservative (Max Quality)**：追求最高單筆平均利潤的穩健參數建議。
+
+### 2. 進程守護 (Watchdog)
+
+為了防止機器人因網絡問題或異常狀態卡死 (Zombie State)，提供了 `watchdog.sh` 腳本。
+
+- **功能**：每 60 秒檢查一次日誌，如果超過 120 秒沒有更新，自動重啟機器人。
+- **啟動**：
+  ```bash
+  ./watchdog.sh
+  ```
+  *(建議在 tmux 中運行)*
+
+### 3. 一鍵部署 (EC2 Deployment)
+
+提供了自動化腳本，方便將代碼部署到 AWS EC2。
+
+1. **配置**：複製並編輯 `deploy_config.env`，填入 EC2 IP 和 Key 路徑。
+2. **部署**：
+   ```bash
+   ./deploy.sh
+   ```
+3. **遠端設置** (首次運行)：
+   ```bash
+   ssh -i key.pem user@host
+   cd cross-exchange-arbitrage
+   ./setup_ec2.sh
+   ```
+
+### 4. 常見問題排查 (Troubleshooting)
+
+- **倉位不平 (Position Mismatch)**：
+    - 原因：通常是因為訂單超時 (Timeout) 或 API 錯誤。
+    - 解決：Dashboard 會不同步顯示餘額。請手動登入交易所平倉，保持兩邊中性。
+    - 機制：新版代碼已移除 "Timeout 視為成交" 的危險邏輯，改為報錯暫停，防止幽靈倉位。
+
+- **Dashboard 顯示 Stale**：
+    - 原因：機器人可能已停止運行。
+    - 解決：檢查 Watchdog 是否在運行，或手動執行 `./run.sh`。
 
 ## 项目结构
 

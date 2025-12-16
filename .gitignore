@@ -136,6 +136,8 @@ celerybeat.pid
 
 # Environments
 .env
+*.env
+deploy_config.env
 .envrc
 .venv
 env/
@@ -209,3 +211,8 @@ __marimo__/
 # logs
 logs/
 *.csv
+# Security
+*.pem
+
+# OS
+.DS_Store
