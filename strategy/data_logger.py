@@ -20,7 +20,8 @@ class DataLogger:
 
         self.csv_filename = f"logs/{exchange}_{ticker}_trades.csv"
         self.bbo_csv_filename = f"logs/{exchange}_{ticker}_bbo_data.csv"
-        self.thresholds_json_filename = f"logs/{exchange}_{ticker}_thresholds.json"
+        self.balance_csv_filename = f"logs/{exchange}_{ticker}_balance.csv"
+        self._initialize_balance_csv_file()
 
         # CSV file handles for efficient writing (kept open)
         self.bbo_csv_file = None
@@ -36,7 +37,21 @@ class DataLogger:
         if not os.path.exists(self.csv_filename):
             with open(self.csv_filename, 'w', newline='') as csvfile:
                 writer = csv.writer(csvfile)
-                writer.writerow(['exchange', 'timestamp', 'side', 'price', 'quantity'])
+                writer.writerow(['exchange', 'timestamp', 'side', 'price', 'quantity', 'fee', 'group_id'])
+
+    def _initialize_balance_csv_file(self):
+        """Initialize Balance CSV file."""
+        if not os.path.exists(self.balance_csv_filename):
+            with open(self.balance_csv_filename, 'w', newline='') as csvfile:
+                writer = csv.writer(csvfile)
+                writer.writerow(['timestamp', 'edgex_balance', 'lighter_balance'])
+
+    def log_balance_to_csv(self, edgex_balance: Decimal, lighter_balance: Decimal):
+        """Log account balances to CSV."""
+        timestamp = datetime.now(pytz.UTC).isoformat()
+        with open(self.balance_csv_filename, 'a', newline='') as csvfile:
+            writer = csv.writer(csvfile)
+            writer.writerow([timestamp, str(edgex_balance), str(lighter_balance)])
 
     def _initialize_bbo_csv_file(self):
         """Initialize BBO CSV file with headers if it doesn't exist."""
@@ -63,7 +78,7 @@ class DataLogger:
             ])
             self.bbo_csv_file.flush()  # Ensure header is written immediately
 
-    def log_trade_to_csv(self, exchange: str, side: str, price: str, quantity: str):
+    def log_trade_to_csv(self, exchange: str, side: str, price: str, quantity: str, fee: str = "0", group_id: str = ""):
         """Log trade details to CSV file."""
         timestamp = datetime.now(pytz.UTC).isoformat()
 
@@ -74,10 +89,12 @@ class DataLogger:
                 timestamp,
                 side,
                 price,
-                quantity
+                quantity,
+                fee,
+                group_id
             ])
 
-        self.logger.info(f"📊 Trade logged to CSV: {exchange} {side} {quantity} @ {price}")
+        self.logger.info(f"📊 Trade logged: {exchange} {side} {quantity} @ {price} (Fee: {fee}, ID: {group_id})")
 
     def log_bbo_to_csv(self, maker_bid: Decimal, maker_ask: Decimal, lighter_bid: Decimal,
                        lighter_ask: Decimal, long_maker: bool, short_maker: bool,

@@ -107,3 +107,76 @@ class PositionTracker:
     def get_net_position(self) -> Decimal:
         """Get net position across both exchanges."""
         return self.edgex_position + self.lighter_position
+
+    async def get_edgex_balance(self) -> Decimal:
+        """Get EdgeX account collateral balance."""
+        if not self.edgex_client:
+            return Decimal('0')
+            
+        try:
+            # Assuming get_account_asset returns list of assets
+            assets_data = await self.edgex_client.get_account_asset()
+            if not assets_data or 'data' not in assets_data:
+                return Decimal('0')
+                
+            assets = assets_data.get('data', {})
+            
+            # Debug log
+            # self.logger.info(f"EdgeX Assets Data: {assets}")
+
+            # 1. Try 'collateralAssetModelList' (from debug log)
+            collateral_models = assets.get('collateralAssetModelList', [])
+            for model in collateral_models:
+                if model.get('coinId') == '1000':
+                    return Decimal(model.get('totalEquity', 0))
+
+            # 2. Try 'data' list strategy (fallback)
+            inner_data = assets.get('data', [])
+            if isinstance(inner_data, list):
+                for asset in inner_data:
+                    # heuristic
+                    if asset.get('currencyId') == '1' or asset.get('currency') == 'USDC': 
+                        return Decimal(asset.get('balance', 0))
+            
+            return Decimal('0')
+        except Exception as e:
+            self.logger.warning(f"⚠️ Error getting EdgeX balance: {e}")
+            return Decimal('0')
+
+    async def get_lighter_balance(self) -> Decimal:
+        """Get Lighter account collateral (USDC) balance."""
+        url = f"{self.lighter_base_url}/api/v1/account"
+        headers = {"accept": "application/json"}
+        parameters = {"by": "index", "value": self.account_index}
+        
+        try:
+            response = requests.get(url, headers=headers, params=parameters, timeout=5)
+            if response.status_code == 200:
+                data = response.json()
+                # self.logger.info(f"Lighter Account Data: {data}")
+                
+                if 'accounts' in data and len(data['accounts']) > 0:
+                    acct = data['accounts'][0]
+                    
+                    # 1. Prioritize Total Asset Value (Preferred by User)
+                    if acct.get('total_asset_value'):
+                        return Decimal(acct.get('total_asset_value'))
+
+                    # 2. Look in 'assets' list (Fallback)
+                    assets = acct.get('assets', [])
+                    for asset in assets:
+                        if asset.get('symbol') == 'USDC':
+                            return Decimal(asset.get('balance', 0))
+                    
+                    # 3. Fallback to total_collateral check if assets fail
+                    val = acct.get('total_collateral', 0)
+                    if float(val) > 0:
+                         raw_collateral = Decimal(val)
+                         if raw_collateral > 1000000: 
+                            return raw_collateral / Decimal("1000000")
+                         return raw_collateral
+                    
+            return Decimal('0')
+        except Exception as e:
+            self.logger.warning(f"⚠️ Error getting Lighter balance: {e}")
+            return Decimal('0')

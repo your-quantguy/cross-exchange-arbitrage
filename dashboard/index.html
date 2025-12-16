@@ -1,0 +1,760 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Arbitrage Bot Dashboard</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/luxon"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-luxon"></script>
+    <style>
+        :root {
+            --bg-color: #0d1117;
+            --card-bg: #161b22;
+            --text-primary: #c9d1d9;
+            --text-secondary: #8b949e;
+            --accent-green: #238636;
+            --accent-red: #da3633;
+            --border: #30363d;
+        }
+
+        body {
+            background-color: var(--bg-color);
+            color: var(--text-primary);
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+            margin: 0;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+
+        .header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+            border-bottom: 1px solid var(--border);
+            padding-bottom: 10px;
+        }
+
+        .status-badge {
+            padding: 5px 10px;
+            border-radius: 12px;
+            font-size: 0.8em;
+            font-weight: bold;
+        }
+
+        .status-online {
+            background-color: var(--accent-green);
+            color: white;
+        }
+
+        .status-offline {
+            background-color: var(--accent-red);
+            color: white;
+        }
+
+        .grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr 1fr;
+            gap: 20px;
+            margin-bottom: 20px;
+        }
+
+        .card {
+            background-color: var(--card-bg);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            padding: 20px;
+        }
+
+        .card h3 {
+            margin-top: 0;
+            color: var(--text-secondary);
+            font-size: 0.9em;
+            text-transform: uppercase;
+        }
+
+        .big-number {
+            font-size: 2em;
+            font-weight: bold;
+        }
+
+        .text-green {
+            color: #3fb950;
+        }
+
+        .text-red {
+            color: #f85149;
+        }
+
+        .chart-container {
+            background-color: var(--card-bg);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            padding: 20px;
+            margin-bottom: 20px;
+            height: 400px;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        th,
+        td {
+            text-align: left;
+            padding: 10px;
+            border-bottom: 1px solid var(--border);
+        }
+
+        th {
+            color: var(--text-secondary);
+        }
+    </style>
+</head>
+
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>Arbitrage Bot Monitor</h1>
+        </div>
+
+        <!-- Row 1: Balances -->
+        <div class="grid">
+            <div class="card">
+                <h3>EdgeX Balance</h3>
+                <div id="edgexBal" class="big-number">--</div>
+                <small>Collateral (USDC)</small>
+            </div>
+            <div class="card">
+                <h3>Lighter Balance</h3>
+                <div id="lighterBal" class="big-number">--</div>
+                <small>Collateral (USDC)</small>
+            </div>
+            <div class="card">
+                <h3>Net Balance</h3>
+                <div id="netBal" class="big-number">--</div>
+                <small>Total Equity</small>
+            </div>
+        </div>
+
+        <!-- Row 2: Live Status & Strategy -->
+        <div class="grid">
+            <div class="card">
+                <h3>Current Strategy (Real-time)</h3>
+                <div class="metric-row">
+                    <div>
+                        <div class="metric-label">Short Thresh</div>
+                        <div class="metric-value" id="curShort">--</div>
+                    </div>
+                    <div>
+                        <div class="metric-label">Long Thresh</div>
+                        <div class="metric-value" id="curLong">--</div>
+                    </div>
+                </div>
+                <div style="margin-top:5px; font-size:12px; color:#8b949e;">
+                    Active thresholds controlling the bot.
+                </div>
+            </div>
+
+            <div class="card">
+                <h3>Realized PnL (24h)</h3>
+                <div class="metric-value" id="realizedPnL" style="font-size: 28px; color: #3fb950;">$0.00</div>
+                <div style="font-size: 12px; color: #8b949e; margin-top: 5px;">
+                    Net profit from closed trades today.
+                </div>
+            </div>
+
+            <div class="card">
+                <h3>System Health</h3>
+                <div class="status-badge status-offline" id="connectionStatus">CONNECTING</div>
+                <div id="lastUpdated" style="margin-top:10px; font-size:12px; color:#8b949e;">Last Updated: --</div>
+            </div>
+        </div>
+
+        <!-- Row 3: Spread Stats & Recommendations -->
+        <div class="grid" style="grid-template-columns: 1fr 1fr;">
+            <div class="card">
+                <h3>Max Lighter Spread (24h)</h3>
+                <div id="maxLighterSpread" class="big-number text-green">--</div>
+                <small>Max (Lighter > EdgeX)</small>
+            </div>
+            <div class="card">
+                <h3>Max EdgeX Spread (24h)</h3>
+                <div id="maxEdgeXSpread" class="big-number text-green">--</div>
+                <small>Max (EdgeX > Lighter)</small>
+            </div>
+        </div>
+
+        <h2 style="font-size: 1.2em; margin-bottom: 10px; margin-top: 20px; color: var(--text-secondary);">
+            Strategy Recommendations (Based on 24h History)
+        </h2>
+
+        <div class="grid" style="grid-template-columns: 1fr 1fr;">
+            <!-- Recommended Settings -->
+            <div class="card">
+                <h3>⭐ Optimal (Max Profit)</h3>
+                <div class="big-number" style="font-size: 1.2em;">
+                    Long: <span id="recOptLong" class="text-green">--</span><br>
+                    Short: <span id="recOptShort" class="text-green">--</span>
+                </div>
+
+                <div style="margin-top: 15px; border-top: 1px solid var(--border); padding-top: 10px;">
+                    <label style="font-size: 12px; color: #8b949e; display: block; margin-bottom: 5px;">
+                        Order Size (BTC):
+                    </label>
+                    <input type="number" id="calcSizeInput" step="0.001" min="0.0" placeholder="0.000"
+                        style="background: #0d1117; border: 1px solid #30363d; color: #c9d1d9; padding: 5px; border-radius: 4px; width: 80px;">
+                </div>
+
+                <small style="display: block; margin-top: 10px;">
+                    Est. Cycles (24h): <span id="recOptCycles" class="text-green" style="font-weight: bold;">--</span>
+                </small>
+                <small style="display: block; margin-top: 5px;">
+                    Est. Daily Profit: <span id="recOptProfit" class="text-green"
+                        style="font-weight: bold; font-size: 1.1em;">$0.00</span>
+                </small>
+            </div>
+            <div class="card">
+                <h3>Conservative (Max Quality)</h3>
+                <div class="big-number" style="font-size: 1.2em;">
+                    Long: <span id="recConLong" class="text-green">--</span><br>
+                    Short: <span id="recConShort" class="text-green">--</span>
+                </div>
+
+                <small style="display: block; margin-top: 10px;">
+                    Est. Cycles (24h): <span id="recConCycles" class="text-green" style="font-weight: bold;">--</span>
+                </small>
+                <small style="display: block; margin-top: 5px;">
+                    Est. Daily Profit: <span id="recConProfit" class="text-green"
+                        style="font-weight: bold; font-size: 1.1em;">$0.00</span>
+                </small>
+
+                <small style="display: block; margin-top: 10px; color: #8b949e;">
+                    Low frequency, high distinct spreads.
+                </small>
+            </div>
+        </div>
+    </div>
+
+    <!-- Charts -->
+    <div class="chart-container" style="margin-top: 20px;">
+        <canvas id="spreadChart"></canvas>
+    </div>
+
+    <div class="card" style="margin-top: 20px;">
+        <h3>Recent Trades</h3>
+        <div id="tradesList">Requesting data...</div>
+        <!-- <table id="tradeTable"> (Removed legacy table structure) -->
+    </div>
+
+    <!-- Net Balance Chart -->
+    <div class="card" style="margin-top: 20px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+            <h3 style="margin: 0;">Net Balance Trend (Total Equity)</h3>
+            <div class="btn-group">
+                <button onclick="filterBalance(1)" class="btn-filter">1H</button>
+                <button onclick="filterBalance(24)" class="btn-filter">24H</button>
+                <button onclick="filterBalance(168)" class="btn-filter">7D</button>
+                <button onclick="filterBalance(0)" class="btn-filter active">ALL</button>
+            </div>
+        </div>
+        <div class="chart-container">
+            <canvas id="balanceChart"></canvas>
+        </div>
+    </div>
+
+    </div>
+
+    <script>
+        // --- Balance Chart Setup ---
+        let rawBalanceHistory = []; // Cache full history
+        let currentFilterHours = 0; // 0 = ALL
+
+        const balanceCtx = document.getElementById('balanceChart').getContext('2d');
+        const balanceChart = new Chart(balanceCtx, {
+            type: 'line',
+            data: { datasets: [] },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                interaction: { intersect: false, mode: 'index' },
+                scales: {
+                    x: {
+                        type: 'time',
+                        time: {
+                            tooltipFormat: 'MMM dd HH:mm',
+                            displayFormats: {
+                                hour: 'HH:mm',
+                                day: 'MMM dd'
+                            }
+                        },
+                        grid: { color: '#30363d' },
+                        ticks: { color: '#8b949e', maxRotation: 0, autoSkip: true }
+                    },
+                    y: {
+                        type: 'linear',
+                        display: true,
+                        position: 'left',
+                        grid: { color: '#30363d' },
+                        ticks: { color: '#8b949e' },
+                        title: { display: false, text: 'Total Equity ($)' }
+                    },
+                    y1: {
+                        type: 'linear',
+                        display: true,
+                        position: 'right',
+                        grid: { drawOnChartArea: false }, // only grid for left axis
+                        ticks: {
+                            color: '#e3b341',
+                            callback: function (value) { return value.toFixed(2) + "%" }
+                        },
+                        title: { display: false, text: 'Return (%)' }
+                    }
+                },
+                plugins: {
+                    legend: { display: false }
+                }
+            }
+        });
+
+        function filterBalance(hours) {
+            currentFilterHours = hours;
+
+            // Update Active Button State
+            document.querySelectorAll('.btn-filter').forEach(btn => {
+                btn.classList.remove('active');
+                // roughly match text or use data attribute? Text is easier for now.
+                const txt = btn.textContent;
+                if (hours === 1 && txt === '1H') btn.classList.add('active');
+                if (hours === 24 && txt === '24H') btn.classList.add('active');
+                if (hours === 168 && txt === '7D') btn.classList.add('active');
+                if (hours === 0 && txt === 'ALL') btn.classList.add('active');
+            });
+
+            if (!rawBalanceHistory || rawBalanceHistory.length === 0) return;
+
+            // Filter Data
+            let filteredData = [];
+            if (hours === 0) {
+                filteredData = [...rawBalanceHistory];
+            } else {
+                const now = new Date().getTime();
+                const cutoff = now - (hours * 3600 * 1000); // milliseconds
+                // Raw data 'x' is ISO string, need to convert to ts
+                filteredData = rawBalanceHistory.filter(d => {
+                    // Try parse. d.x usually ISO from server.
+                    const ts = new Date(d.x).getTime();
+                    return ts >= cutoff;
+                });
+            }
+
+            // Re-calculate Percentage Return relative to START of this window
+            // The server sends 'pct' relative to very first record. We want relative to window.
+            const displayData = [];
+            const pctData = [];
+
+            if (filteredData.length > 0) {
+                // Sort just in case (server sorts, but good to be safe)
+                filteredData.sort((a, b) => new Date(a.x) - new Date(b.x));
+
+                const baseVal = filteredData[0].y;
+
+                filteredData.forEach(d => {
+                    const val = d.y;
+                    let newPct = 0;
+                    if (baseVal > 0) {
+                        newPct = ((val - baseVal) / baseVal) * 100;
+                    }
+                    displayData.push({ x: d.x, y: val });
+                    pctData.push({ x: d.x, y: newPct });
+                });
+            }
+
+            // Update Chart
+            balanceChart.data = {
+                datasets: [
+                    {
+                        label: 'Total Equity ($)',
+                        data: displayData,
+                        borderColor: '#238636',
+                        backgroundColor: 'rgba(35, 134, 54, 0.1)',
+                        borderWidth: 2,
+                        fill: true,
+                        tension: 0.1,
+                        yAxisID: 'y'
+                    },
+                    {
+                        label: 'Return (%)',
+                        data: pctData,
+                        borderColor: '#e3b341',
+                        backgroundColor: 'rgba(227, 179, 65, 0.0)',
+                        borderWidth: 2,
+                        borderDash: [4, 4],
+                        fill: false,
+                        tension: 0.1,
+                        yAxisID: 'y1'
+                    }
+                ]
+            };
+            balanceChart.update('none'); // 'none' mode prevents full re-animation flicker
+        }
+
+        // Function to update balance history
+        async function updateBalanceHistory() {
+            try {
+                const response = await fetch('/api/balance_history');
+                const history = await response.json();
+                // console.log("Balance History Recv:", history ? history.length : 0);
+
+                if (history && history.length > 0) {
+                    rawBalanceHistory = history;
+                    // Apply current filter
+                    filterBalance(currentFilterHours);
+                }
+            } catch (e) {
+                console.error("Error fetching balance history:", e);
+            }
+        }
+
+        // Initial call and periodic update (every 5 mins is enough for balance)
+        updateBalanceHistory();
+        setInterval(updateBalanceHistory, 300000);
+
+        // --- Original BBO Chart Setup ---
+        const ctx = document.getElementById('spreadChart').getContext('2d');
+        const chart = new Chart(ctx, {
+            type: 'line',
+            data: {
+                datasets: [
+                    {
+                        label: 'Spread (Mid diff)',
+                        borderColor: '#58a6ff',
+                        backgroundColor: 'rgba(88, 166, 255, 0.1)',
+                        data: [],
+                        pointRadius: 0,
+                        borderWidth: 1,
+                        tension: 0.4,
+                        borderDash: [5, 5]
+                    },
+                    {
+                        label: 'Short Spread',
+                        borderColor: '#3fb950',
+                        backgroundColor: 'rgba(63, 185, 80, 0.1)',
+                        data: [],
+                        pointRadius: 0,
+                        borderWidth: 2,
+                        tension: 0.4
+                    },
+                    {
+                        label: 'Long Spread',
+                        borderColor: '#f85149',
+                        backgroundColor: 'rgba(248, 81, 73, 0.1)',
+                        data: [],
+                        pointRadius: 0,
+                        borderWidth: 2,
+                        tension: 0.4
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                animation: false,
+                interaction: { intersect: false, mode: 'index' },
+                scales: {
+                    x: {
+                        type: 'time',
+                        time: { unit: 'second' },
+                        grid: { color: '#30363d' },
+                        ticks: { color: '#8b949e' }
+                    },
+                    y: {
+                        grid: { color: '#30363d' },
+                        ticks: { color: '#8b949e' },
+                        // min: -70,  // Removed to allow auto-scaling for high thresholds
+                        // max: 70
+                    }
+                },
+                plugins: {
+                    legend: { labels: { color: '#c9d1d9' } },
+                    metric: false // Disable unneeded plugins
+                }
+            }
+        });
+
+
+        // --- State for UI ---
+        window.expandedTrades = new Set();
+        window.toggleDetails = function (ts) {
+            if (window.expandedTrades.has(ts)) {
+                window.expandedTrades.delete(ts);
+            } else {
+                window.expandedTrades.add(ts);
+            }
+            // Trigger update immediately to reflect change without waiting for poll
+            updateDashboard();
+        };
+
+        async function updateDashboard() {
+            try {
+                const response = await fetch('/api/stats');
+                const data = await response.json();
+
+                // 1. Update Timestamp immediately
+                const now = new Date();
+                const tsEl = document.getElementById('lastUpdated');
+                if (tsEl) tsEl.textContent = "Last Updated: " + now.toLocaleTimeString();
+
+                // Helper for safe execution
+                const safeUpdate = (fn) => { try { fn(); } catch (e) { console.error("Update part failed:", e); } };
+
+                // Update Status
+                safeUpdate(() => {
+                    const statusEl = document.getElementById('connectionStatus');
+                    if (data.system_status) {
+                        if (data.system_status === "ONLINE") {
+                            statusEl.textContent = "ONLINE";
+                            statusEl.className = "status-badge status-online";
+                            statusEl.style.backgroundColor = ''; statusEl.style.color = ''; statusEl.style.border = '';
+                        } else if (data.system_status === "STALE") {
+                            statusEl.textContent = "STALE (NO DATA)";
+                            statusEl.className = "status-badge status-offline";
+                            statusEl.style.backgroundColor = 'rgba(210, 153, 34, 0.2)';
+                            statusEl.style.color = '#d29922';
+                            statusEl.style.border = '1px solid rgba(210, 153, 34, 0.5)';
+                        } else {
+                            statusEl.textContent = "OFFLINE (NO FILE)";
+                            statusEl.className = "status-badge status-offline";
+                            statusEl.style.backgroundColor = ''; statusEl.style.color = ''; statusEl.style.border = '';
+                        }
+                    } else if (data.connected !== undefined) {
+                        if (data.connected) {
+                            statusEl.textContent = "ONLINE";
+                            statusEl.className = "status-badge status-online";
+                        } else {
+                            statusEl.textContent = "NO DATA";
+                            statusEl.className = "status-badge status-offline";
+                        }
+                    }
+                });
+
+                // Update Balances
+                safeUpdate(() => {
+                    if (data.balances) {
+                        const exBal = data.balances.edgex;
+                        const ltBal = data.balances.lighter;
+                        document.getElementById('edgexBal').textContent = '$' + exBal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                        document.getElementById('lighterBal').textContent = '$' + ltBal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                        document.getElementById('netBal').textContent = '$' + (exBal + ltBal).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                    }
+                });
+
+                // Stats 24h & Recommendations
+                safeUpdate(() => {
+                    if (data.stats_24h) {
+                        const s24 = data.stats_24h;
+                        const fmt = (v) => (v !== undefined && v !== null) ? v.toFixed(1) : '--';
+
+                        if (s24.max_edgex_premium !== undefined)
+                            document.getElementById('maxEdgeXSpread').textContent = s24.max_edgex_premium.toFixed(2);
+                        if (s24.max_lighter_premium !== undefined)
+                            document.getElementById('maxLighterSpread').textContent = s24.max_lighter_premium.toFixed(2);
+
+                        if (s24.rec_optimal) {
+                            const o = s24.rec_optimal;
+                            document.getElementById('recOptShort').textContent = fmt(o.short);
+                            document.getElementById('recOptLong').textContent = fmt(o.long);
+                            if (document.getElementById('recOptCycles')) {
+                                document.getElementById('recOptCycles').textContent = (o.cycles !== undefined) ? o.cycles : '0';
+                            }
+                            // Store raw unit profit for dynamic calc
+                            window.rawOptProfit = o.profit || 0;
+                            updateProfitCalc();
+                        }
+
+                        // Update Conservative
+                        if (s24.rec_conservative) {
+                            const c = s24.rec_conservative;
+                            document.getElementById('recConShort').textContent = fmt(c.short);
+                            document.getElementById('recConLong').textContent = fmt(c.long);
+
+                            if (document.getElementById('recConCycles')) {
+                                document.getElementById('recConCycles').textContent = (c.cycles !== undefined) ? c.cycles : '0';
+                            }
+
+                            // Store raw unit profit for dynamic calc
+                            window.rawConProfit = c.profit || 0;
+                        }
+                    }
+                });
+
+                // Update Chart
+                safeUpdate(() => {
+                    if (data.chart_data && data.chart_data.labels && data.chart_data.labels.length > 0) {
+                        const labels = data.chart_data.labels;
+                        const spreads = data.chart_data.spread;
+                        const longs = data.chart_data.long_threshold; // Now actually Realized Spread
+                        const shorts = data.chart_data.short_threshold; // Now actually Realized Spread
+
+                        const chartDataDiff = labels.map((t, i) => ({ x: t, y: spreads[i] }));
+                        const chartDataShort = labels.map((t, i) => ({ x: t, y: shorts[i] }));
+                        const chartDataLong = labels.map((t, i) => ({ x: t, y: longs[i] }));
+
+                        // smart threshold lines
+                        const curS = data.current_config ? data.current_config.short : 1000;
+                        const curL = data.current_config ? data.current_config.long : 1000;
+
+                        let lineS = [];
+                        let lineL = [];
+
+                        // Only show trigger lines if they are "active" (< 200)
+                        if (curS < 200 && curL < 200) {
+                            lineS = labels.map(t => ({ x: t, y: curS }));
+                            lineL = labels.map(t => ({ x: t, y: curL }));
+                        }
+
+                        chart.data.datasets[0].data = chartDataDiff;
+                        chart.data.datasets[1].data = chartDataShort;
+                        chart.data.datasets[2].data = chartDataLong;
+
+                        // Add/Update Threshold Datasets
+                        if (chart.data.datasets.length < 5) {
+                            chart.data.datasets.push({
+                                label: 'Short Trigger',
+                                borderColor: 'rgba(63, 185, 80, 0.5)',
+                                borderDash: [2, 2], pointRadius: 0, borderWidth: 1, data: lineS
+                            });
+                            chart.data.datasets.push({
+                                label: 'Long Trigger',
+                                borderColor: 'rgba(248, 81, 73, 0.5)',
+                                borderDash: [2, 2], pointRadius: 0, borderWidth: 1, data: lineL
+                            });
+                        } else {
+                            chart.data.datasets[3].data = lineS;
+                            chart.data.datasets[4].data = lineL;
+                        }
+                        chart.update('none');
+                    }
+                });
+
+                // Update New Cards (Config & PnL)
+                safeUpdate(() => {
+                    if (data.current_config) {
+                        try {
+                            document.getElementById('curShort').textContent = data.current_config.short.toFixed(1);
+                        } catch (e) { }
+                        try {
+                            document.getElementById('curLong').textContent = data.current_config.long.toFixed(1);
+                        } catch (e) { }
+                    }
+                    if (data.realized_pnl_24h !== undefined) {
+                        const val = data.realized_pnl_24h;
+                        const el = document.getElementById('realizedPnL');
+                        el.textContent = "$" + val.toFixed(2);
+                        el.style.color = val >= 0 ? '#3fb950' : '#f85149';
+                    }
+                });
+
+                // Update Trades (Arbitrage Pairs)
+                safeUpdate(() => {
+                    if (data.recent_trades && data.recent_trades.length > 0) {
+                        let html = '<table style="width:100%; text-align:left; border-collapse: collapse;">';
+                        html += '<tr style="border-bottom:1px solid #30363d; color: #8b949e;"><th>Time</th><th>Type</th><th>Spread</th><th>Size</th><th>PnL</th><th></th></tr>';
+
+                        data.recent_trades.forEach((t, i) => {
+                            const pnlVal = parseFloat(t.pnl);
+                            const pnlClass = pnlVal >= 0 ? 'text-green' : 'text-red';
+                            const pnlSign = pnlVal >= 0 ? '+' : '';
+                            const isExpanded = window.expandedTrades && window.expandedTrades.has(t.timestamp);
+
+                            let typeColor = '#c9d1d9';
+                            if (t.side === 'Long') typeColor = '#3fb950'; // Green
+                            if (t.side === 'Short') typeColor = '#f85149'; // Red
+
+                            html += `<tr onclick="toggleDetails('${t.timestamp}')" style="border-bottom: 1px solid #21262d; cursor: pointer; transition: background 0.2s; background: ${isExpanded ? '#1c2128' : ''};">
+                                <td style="padding: 12px 0;">${new Date(t.timestamp).toLocaleString(undefined, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' })}</td>
+                                <td style="padding: 12px 0; font-weight: bold; color: ${typeColor};">${t.side}</td>
+                                <td style="padding: 12px 0;">$${parseFloat(t.spread).toFixed(2)}</td>
+                                <td style="padding: 12px 0;">${t.size}</td>
+                                <td class="${pnlClass}" style="padding: 12px 0; font-weight:bold;">${pnlSign}$${pnlVal.toFixed(4)}</td>
+                                <td style="text-align:right; color:#8b949e;">${isExpanded ? '▲' : '▼'}</td>
+                            </tr>
+                            <tr style="display:${isExpanded ? 'table-row' : 'none'}; background: #161b22;">
+                                <td colspan="5" style="padding: 10px;">
+                                    <table style="width:100%; font-size:12px; color:#c9d1d9;">
+                                        <tr style="color:#8b949e; border-bottom:1px solid #30363d;"><th>Ex</th><th>Side</th><th>Price</th><th>Qty</th><th>Fee</th></tr>
+                                        ${t.details ? t.details.map(d => `
+                                            <tr>
+                                                <td style="padding:4px;">${d.exchange || 'UNK'}</td>
+                                                <td style="padding:4px; color: ${d.side.toLowerCase().includes('buy') || d.side.toLowerCase() === 'long' ? '#3fb950' : '#f85149'}">${d.side}</td>
+                                                <td style="padding:4px;">${d.price}</td>
+                                                <td style="padding:4px;">${d.quantity}</td>
+                                                <td style="padding:4px;">${d.fee}</td>
+                                            </tr>
+                                        `).join('') : '<tr><td colspan="5">No details available</td></tr>'}
+                                    </table>
+                                </td>
+                            </tr>`;
+                        });
+                        html += '</table>';
+                        document.getElementById('tradesList').innerHTML = html;
+                    } else {
+                        document.getElementById('tradesList').innerHTML = '<div style="color:#8b949e; padding:10px;">No recent trades</div>';
+                    }
+                });
+
+            } catch (e) {
+                console.error("Fetch error", e);
+                const statusEl = document.getElementById('connectionStatus');
+                statusEl.textContent = "OFFLINE (NO FILE)";
+                statusEl.className = "status-badge status-offline";
+            }
+        }
+
+        // --- Profit Calc Logic ---
+        const sizeInput = document.getElementById('calcSizeInput');
+
+        // Load saved size, but if it was 0 or invalid, maybe leave it empty for new feeling?
+        const savedSize = localStorage.getItem('arbCalcSize');
+        if (savedSize) {
+            sizeInput.value = savedSize;
+        }
+
+        function updateProfitCalc() {
+            let size = parseFloat(sizeInput.value);
+            // Treat NaN or empty as 0 for calc, but maybe keeps input clean
+            if (isNaN(size) || size < 0) size = 0;
+
+            const unitOptProfit = window.rawOptProfit || 0;
+            const unitConProfit = window.rawConProfit || 0;
+
+            // Calculate Total Profit
+            const totalOpt = unitOptProfit * size;
+            const totalCon = unitConProfit * size;
+
+            const elOpt = document.getElementById('recOptProfit');
+            if (elOpt) elOpt.textContent = "$" + totalOpt.toFixed(2);
+
+            const elCon = document.getElementById('recConProfit');
+            if (elCon) elCon.textContent = "$" + totalCon.toFixed(2);
+
+            // Save preference (save as string in input)
+            localStorage.setItem('arbCalcSize', sizeInput.value);
+        }
+
+        sizeInput.addEventListener('input', updateProfitCalc);
+        // -------------------------
+
+        setInterval(updateDashboard, 2000);
+        updateDashboard();
+    </script>
+</body>
+
+</html>

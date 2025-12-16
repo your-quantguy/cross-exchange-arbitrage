@@ -42,7 +42,12 @@ class OrderManager:
         self.waiting_for_lighter_fill = False
         self.current_lighter_side: Optional[str] = None
         self.current_lighter_quantity: Optional[Decimal] = None
+        self.current_lighter_quantity: Optional[Decimal] = None
         self.current_lighter_price: Optional[Decimal] = None
+
+        # Events for latency optimization
+        self.edgex_update_event = asyncio.Event()
+        self.lighter_fill_event = asyncio.Event()
 
         # Callbacks
         self.on_order_filled: Optional[callable] = None
@@ -134,6 +139,7 @@ class OrderManager:
             raise Exception("EdgeX client not initialized")
 
         self.edgex_order_status = None
+        self.edgex_update_event.clear()
         self.logger.info(f"[OPEN] [EdgeX] [{side}] Placing EdgeX POST-ONLY order")
         order_id = await self.place_bbo_order(side, quantity)
 
@@ -142,7 +148,12 @@ class OrderManager:
             if self.edgex_order_status == 'CANCELED':
                 return False
             elif self.edgex_order_status in ['NEW', 'OPEN', 'PENDING', 'CANCELING', 'PARTIALLY_FILLED']:
-                await asyncio.sleep(0.5)
+                # Wait for update event with small timeout instead of sleep
+                try:
+                    await asyncio.wait_for(self.edgex_update_event.wait(), timeout=0.1)
+                    self.edgex_update_event.clear()
+                except asyncio.TimeoutError:
+                    pass  # Continue loop to check overall timeout
                 if time.time() - start_time > 5:
                     try:
                         cancel_params = CancelOrderParams(order_id=order_id)
@@ -180,6 +191,7 @@ class OrderManager:
     def update_edgex_order_status(self, status: str):
         """Update EdgeX order status."""
         self.edgex_order_status = status
+        self.edgex_update_event.set()
 
     async def place_lighter_market_order(self, lighter_side: str, quantity: Decimal,
                                          price: Decimal, stop_flag) -> Optional[str]:
@@ -238,17 +250,25 @@ class OrderManager:
     async def monitor_lighter_order(self, client_order_index: int, stop_flag):
         """Monitor Lighter order and wait for fill."""
         start_time = time.time()
+        self.lighter_fill_event.clear()
+        
         while not self.lighter_order_filled and not stop_flag:
             if time.time() - start_time > 30:
                 self.logger.error(
                     f"❌ Timeout waiting for Lighter order fill after {time.time() - start_time:.1f}s")
-                self.logger.warning("⚠️ Using fallback - marking order as filled to continue trading")
-                self.lighter_order_filled = True
-                self.waiting_for_lighter_fill = False
-                self.order_execution_complete = True
+                self.logger.error("🛑 CRITICAL: Order timeout. State indeterminate. NOT marking as filled.")
+                # self.lighter_order_filled = True  <-- REMOVED DANGEROUS FALLBACK
+                self.waiting_for_lighter_fill = False # Stop waiting
+                # self.order_execution_complete = True # Do not complete execution?
+                # If we don't complete, the bot might hang or retry?
+                # Better to leave execution as incomplete so it might not process next steps assuming success.
                 break
 
-            await asyncio.sleep(0.1)
+            try:
+                # Wait for fill event with timeout
+                await asyncio.wait_for(self.lighter_fill_event.wait(), timeout=0.1)
+            except asyncio.TimeoutError:
+                pass
 
     def handle_lighter_order_filled(self, order_data: dict):
         """Handle Lighter order fill notification."""
@@ -275,6 +295,7 @@ class OrderManager:
 
             self.lighter_order_filled = True
             self.order_execution_complete = True
+            self.lighter_fill_event.set()
 
         except Exception as e:
             self.logger.error(f"Error handling Lighter order result: {e}")
